@@ -1,0 +1,323 @@
+{
+  "name": "TradingBot",
+  "nodes": [
+    {
+      "id": "3c489b12-af7f-5518-9769-f346e7333efb",
+      "name": "Toutes les heures",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "2 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "644f26d0-72a4-580a-9285-e3877ecd2863",
+      "name": "Lancer le bot (/run)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "TradingBot token"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "4c477d62-4520-56c7-937f-15ccf2f613da",
+      "name": "Des événements ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.events.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6a579f28-a41a-53e6-8bf2-a8fa3cbe4d4e",
+      "name": "Mettre en forme l'alerte",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "const r = $json;\nconst lines = r.events.map(e => (e.level === 'CRITICAL' ? '🚨 ' : '• ') + e.message);\nconst msg = `🤖 TradingBot (${r.mode})\\n${lines.join('\\n')}\\n\\nCapital : ${r.equity} € (cash ${r.cash} €)\\nDrawdown : ${r.drawdown_pct} %`;\nreturn [{ json: { message: msg } }];"
+      }
+    },
+    {
+      "id": "9c84c00c-0eb9-53b1-9e44-9db6792e6db3",
+      "name": "Telegram : alerte trade",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        -80
+      ],
+      "parameters": {
+        "chatId": "REMPLACER_PAR_TON_CHAT_ID",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram TradingBot"
+        }
+      }
+    },
+    {
+      "id": "396b6b35-4057-5946-b853-f91bec3c2dd1",
+      "name": "Telegram : erreur du bot",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        120
+      ],
+      "parameters": {
+        "chatId": "REMPLACER_PAR_TON_CHAT_ID",
+        "text": "=⚠️ TradingBot ne répond pas ou a échoué :\n{{ $json.error ? JSON.stringify($json.error).slice(0, 500) : 'erreur inconnue' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram TradingBot"
+        }
+      }
+    },
+    {
+      "id": "c8d2d1f5-0b5b-51b5-8fab-8a8e9ffc7b53",
+      "name": "Chaque soir à 20h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "64c6762b-4aae-5795-a697-5e4b59e4b322",
+      "name": "Lire le statut (/status)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        320
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:8000/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "TradingBot token"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c12c785b-29cb-5440-8168-68e6bb55c9e3",
+      "name": "Mettre en forme le récap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const r = $json;\nconst pos = r.positions.length\n  ? r.positions.map(p => `• ${p.symbol} : entrée ${p.entry_price}, actuel ${p.last_price}, stop ${p.stop_price}, objectif ${p.take_profit_price} (${p.unrealized_pnl >= 0 ? '+' : ''}${p.unrealized_pnl} €)`).join('\\n')\n  : 'Aucune position ouverte';\nconst trades = r.last_trades.slice(0, 5).map(t => `• ${t.symbol} ${t.reason} : ${t.pnl >= 0 ? '+' : ''}${t.pnl.toFixed(2)} €`).join('\\n') || 'Aucun';\nconst msg = `📊 Récap quotidien TradingBot (${r.mode})\\nCapital : ${r.equity} € — plus haut ${r.peak_equity} € — drawdown ${r.drawdown_pct} %${r.halted ? '\\n🚨 BOT ARRÊTÉ (coupe-circuit)' : ''}\\n\\nPositions :\\n${pos}\\n\\nDerniers trades :\\n${trades}`;\nreturn [{ json: { message: msg } }];"
+      }
+    },
+    {
+      "id": "792902bd-67f6-52d2-9cda-278a98605986",
+      "name": "Telegram : récap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "chatId": "REMPLACER_PAR_TON_CHAT_ID",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram TradingBot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Toutes les heures": {
+      "main": [
+        [
+          {
+            "node": "Lancer le bot (/run)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lancer le bot (/run)": {
+      "main": [
+        [
+          {
+            "node": "Des événements ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram : erreur du bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Des événements ?": {
+      "main": [
+        [
+          {
+            "node": "Mettre en forme l'alerte",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Mettre en forme l'alerte": {
+      "main": [
+        [
+          {
+            "node": "Telegram : alerte trade",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chaque soir à 20h": {
+      "main": [
+        [
+          {
+            "node": "Lire le statut (/status)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le statut (/status)": {
+      "main": [
+        [
+          {
+            "node": "Mettre en forme le récap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram : erreur du bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mettre en forme le récap": {
+      "main": [
+        [
+          {
+            "node": "Telegram : récap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "pinData": {}
+}
